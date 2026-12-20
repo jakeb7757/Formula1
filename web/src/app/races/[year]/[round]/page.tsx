@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 import { RaceBoxScoreTabs } from "@/components/RaceBoxScoreTabs";
 import { formatDate } from "@/lib/format";
-import { getRaceBoxScore } from "@/lib/queries";
+import { getRaceAnalytics, getRaceBoxScore } from "@/lib/queries";
 
 export const revalidate = 3600;
 
@@ -35,6 +35,7 @@ export default async function RaceBoxScorePage({
   const data = await getRaceBoxScore(yearNum, roundNum);
   if (!data) notFound();
 
+  const analytics = await getRaceAnalytics(data.race.id);
   const { race, prevRound, nextRound } = data;
   const winner = data.raceClassification.find((r) => r.positionNumber === 1);
   const pole = data.raceClassification.find((r) => r.polePosition);
@@ -156,6 +157,8 @@ export default async function RaceBoxScorePage({
 
       <RaceBoxScoreTabs
         year={race.year}
+        round={race.round}
+        analytics={analytics}
         raceClassification={data.raceClassification}
         qualifying={data.qualifying}
         sprint={data.sprint}

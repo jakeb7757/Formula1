@@ -7,6 +7,7 @@ const NAV_ITEMS = [
   { href: "/drivers", label: "Drivers" },
   { href: "/constructors", label: "Constructors" },
   { href: "/circuits", label: "Circuits" },
+  { href: "/compare", label: "Compare" },
 ];
 
 export function Header() {

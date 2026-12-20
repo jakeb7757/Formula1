@@ -19,8 +19,7 @@ dev = [
 ]
 fastf1 = [
     "fastf1>=3.4",
-    "polars>=1.0",
-    "pyarrow>=17.0",
+    "numpy>=2.0",
 ]
 
 [project.scripts]

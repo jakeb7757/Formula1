@@ -14,6 +14,7 @@ import {
   driverSeasonStats,
   fastestLaps,
   grandPrix,
+  laps,
   pitStops,
   qualifyingResults,
   raceResults,
@@ -21,8 +22,11 @@ import {
   seasonConstructorStandings,
   seasonDriverStandings,
   seasons,
+  sessionWeather,
   sprintResults,
+  stints,
   teammateH2h,
+  telemetryAssets,
 } from "@/db/schema";
 import { toNum } from "./format";
 import { orientTeammateH2H, type OrientedTeammateH2H } from "./h2h";
@@ -968,6 +972,7 @@ export async function getRaceBoxScore(year: number, round: number) {
         positionNumber: raceResults.positionNumber,
         positionText: raceResults.positionText,
         driverNumber: raceResults.driverNumber,
+        driverId: raceResults.driverId,
         driverSlug: drivers.slug,
         driverName: drivers.name,
         constructorSlug: constructors.slug,
@@ -1251,5 +1256,188 @@ export async function getCircuitDetail(slug: string) {
       winner: winnerMap.get(r.id) ?? null,
       pole: poleMap.get(r.id) ?? null,
     })),
+  };
+}
+
+
+export async function getRaceAnalytics(raceId: number) {
+  const [stintRows, lapRows, weatherRows, assetRows] = await Promise.all([
+    db
+      .select({
+        sessionType: stints.sessionType,
+        driverId: stints.driverId,
+        driverName: drivers.name,
+        driverSlug: drivers.slug,
+        abbreviation: drivers.abbreviation,
+        stintNumber: stints.stintNumber,
+        compound: stints.compound,
+        startLap: stints.startLap,
+        endLap: stints.endLap,
+        lapsCount: stints.lapsCount,
+        tyreAgeAtStart: stints.tyreAgeAtStart,
+        cleanAirAvgMillis: stints.cleanAirAvgMillis,
+        degSlopeMillisPerLap: stints.degSlopeMillisPerLap,
+      })
+      .from(stints)
+      .innerJoin(drivers, eq(stints.driverId, drivers.id))
+      .where(and(eq(stints.raceId, raceId), eq(stints.sessionType, "R")))
+      .orderBy(asc(stints.driverId), asc(stints.stintNumber)),
+
+    db
+      .select({
+        driverId: laps.driverId,
+        driverName: drivers.name,
+        abbreviation: drivers.abbreviation,
+        lapNumber: laps.lapNumber,
+        lapTimeMillis: laps.lapTimeMillis,
+        compound: laps.compound,
+        stintNumber: laps.stintNumber,
+        isQuickLap: laps.isQuickLap,
+        isPitInLap: laps.isPitInLap,
+        isPitOutLap: laps.isPitOutLap,
+        positionAtLap: laps.positionAtLap,
+      })
+      .from(laps)
+      .innerJoin(drivers, eq(laps.driverId, drivers.id))
+      .where(and(eq(laps.raceId, raceId), eq(laps.sessionType, "R")))
+      .orderBy(asc(laps.driverId), asc(laps.lapNumber)),
+
+    db
+      .select()
+      .from(sessionWeather)
+      .where(eq(sessionWeather.raceId, raceId)),
+
+    db
+      .select({
+        id: telemetryAssets.id,
+        sessionType: telemetryAssets.sessionType,
+        driverId: telemetryAssets.driverId,
+        driverName: drivers.name,
+        abbreviation: drivers.abbreviation,
+        lapNumber: telemetryAssets.lapNumber,
+        assetType: telemetryAssets.assetType,
+        storageKey: telemetryAssets.storageKey,
+        byteSize: telemetryAssets.byteSize,
+      })
+      .from(telemetryAssets)
+      .leftJoin(drivers, eq(telemetryAssets.driverId, drivers.id))
+      .where(eq(telemetryAssets.raceId, raceId))
+      .orderBy(asc(telemetryAssets.sessionType), asc(drivers.name)),
+  ]);
+
+  const trackMapAsset =
+    assetRows.find((a) => a.assetType === "track_map")?.storageKey ?? null;
+  const lapTraces = assetRows.filter((a) => a.assetType === "lap_trace");
+
+  return {
+    hasAnalytics:
+      stintRows.length > 0 || lapRows.length > 0 || lapTraces.length > 0,
+    stints: stintRows,
+    laps: lapRows,
+    weather: weatherRows,
+    trackMapKey: trackMapAsset,
+    telemetryTraces: lapTraces,
+  };
+}
+
+export async function getSyncedTelemetryRaces() {
+  const rows = await db
+    .select({
+      raceId: races.id,
+      year: races.year,
+      round: races.round,
+      gpName: grandPrix.name,
+      sessionType: telemetryAssets.sessionType,
+      assetType: telemetryAssets.assetType,
+      driverId: telemetryAssets.driverId,
+      driverName: drivers.name,
+      abbreviation: drivers.abbreviation,
+      lapNumber: telemetryAssets.lapNumber,
+      storageKey: telemetryAssets.storageKey,
+    })
+    .from(telemetryAssets)
+    .innerJoin(races, eq(telemetryAssets.raceId, races.id))
+    .innerJoin(grandPrix, eq(races.grandPrixId, grandPrix.id))
+    .leftJoin(drivers, eq(telemetryAssets.driverId, drivers.id))
+    .orderBy(desc(races.year), desc(races.round), asc(drivers.name));
+
+  const byRace = new Map<
+    number,
+    {
+      raceId: number;
+      year: number;
+      round: number;
+      gpName: string;
+      trackMapKey: string | null;
+      traces: Array<{
+        sessionType: string;
+        driverId: string;
+        driverName: string;
+        abbreviation: string;
+        lapNumber: number | null;
+        storageKey: string;
+      }>;
+    }
+  >();
+
+  for (const r of rows) {
+    let entry = byRace.get(r.raceId);
+    if (!entry) {
+      entry = {
+        raceId: r.raceId,
+        year: r.year,
+        round: r.round,
+        gpName: r.gpName,
+        trackMapKey: null,
+        traces: [],
+      };
+      byRace.set(r.raceId, entry);
+    }
+    if (r.assetType === "track_map") {
+      entry.trackMapKey = r.storageKey;
+    } else if (r.assetType === "lap_trace" && r.driverId) {
+      entry.traces.push({
+        sessionType: r.sessionType,
+        driverId: r.driverId,
+        driverName: r.driverName ?? r.driverId,
+        abbreviation: r.abbreviation ?? r.driverId.slice(0, 3).toUpperCase(),
+        lapNumber: r.lapNumber,
+        storageKey: r.storageKey,
+      });
+    }
+  }
+
+  return Array.from(byRace.values()).filter((r) => r.traces.length >= 2);
+}
+
+export async function getAllDriversShortList() {
+  return db
+    .select({
+      id: drivers.id,
+      slug: drivers.slug,
+      name: drivers.name,
+      wins: driverCareerStats.wins,
+      raceStarts: driverCareerStats.raceStarts,
+    })
+    .from(drivers)
+    .innerJoin(driverCareerStats, eq(drivers.id, driverCareerStats.driverId))
+    .orderBy(desc(driverCareerStats.wins), desc(driverCareerStats.raceStarts), asc(drivers.name));
+}
+
+export async function getDriverComparison(slugA: string, slugB: string) {
+  const [profA, profB] = await Promise.all([
+    getDriverProfile(slugA),
+    getDriverProfile(slugB),
+  ]);
+  if (!profA || !profB) return null;
+
+  const sharedH2h = profA.teammateH2h.filter(
+    (h) => h.teammateId === profB.driver.id,
+  );
+
+  return {
+    driverA: profA,
+    driverB: profB,
+    sharedH2h,
   };
 }

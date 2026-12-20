@@ -15,6 +15,8 @@ def test_cli_help_lists_all_subcommands() -> None:
         "sync-f1db",
         "build-rollups",
         "sync-all",
+        "sync-session",
+        "sync-season-fastf1",
         "verify",
     ):
         assert cmd in res.output

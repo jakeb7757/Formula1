@@ -21,6 +21,9 @@ export function Footer() {
           <Link href="/circuits" className="hover:text-zinc-800">
             Circuits
           </Link>
+          <Link href="/compare" className="hover:text-zinc-800">
+            Compare
+          </Link>
         </div>
       </div>
     </footer>

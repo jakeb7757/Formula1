@@ -3,15 +3,37 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { LapPaceChart, type LapRow } from "@/components/LapPaceChart";
+import {
+  TelemetryOverlay,
+  type TelemetryAssetOption,
+} from "@/components/TelemetryOverlay";
+import {
+  TyreStrategyChart,
+  type StintRow,
+  type WeatherRow,
+} from "@/components/TyreStrategyChart";
 import { formatMillis, formatPoints } from "@/lib/format";
+
+export interface RaceAnalyticsData {
+  hasAnalytics: boolean;
+  stints: StintRow[];
+  laps: LapRow[];
+  weather: WeatherRow[];
+  trackMapKey: string | null;
+  telemetryTraces: TelemetryAssetOption[];
+}
 
 export interface RaceBoxScoreTabsProps {
   year: number;
+  round: number;
+  analytics?: RaceAnalyticsData;
   raceClassification: Array<{
     positionDisplayOrder: number;
     positionNumber: number | null;
     positionText: string;
     driverNumber: string;
+    driverId: string;
     driverSlug: string;
     driverName: string;
     constructorSlug: string;
@@ -107,10 +129,15 @@ type TabId =
   | "sprint"
   | "sprint_qualifying"
   | "pit_stops"
-  | "fastest_laps";
+  | "fastest_laps"
+  | "strategy"
+  | "pace"
+  | "telemetry";
 
 export function RaceBoxScoreTabs({
   year,
+  round,
+  analytics,
   raceClassification,
   qualifying,
   sprint,
@@ -119,8 +146,9 @@ export function RaceBoxScoreTabs({
   fastestLaps,
 }: RaceBoxScoreTabsProps) {
   const [activeTab, setActiveTab] = useState<TabId>("race");
+  const driverOrder = raceClassification.map((r) => r.driverId);
 
-  const tabs: Array<{ id: TabId; label: string; count: number }> = [
+  const tabs: Array<{ id: TabId; label: string; count?: number }> = [
     { id: "race", label: "Race Classification", count: raceClassification.length },
     { id: "qualifying", label: "Qualifying", count: qualifying.length },
     ...(sprint.length > 0
@@ -153,6 +181,15 @@ export function RaceBoxScoreTabs({
           },
         ]
       : []),
+    ...(analytics && analytics.stints.length > 0
+      ? [{ id: "strategy" as const, label: "Tyre Strategy" }]
+      : []),
+    ...(analytics && analytics.laps.length > 0
+      ? [{ id: "pace" as const, label: "Lap Pace" }]
+      : []),
+    ...(analytics && analytics.telemetryTraces.length > 0
+      ? [{ id: "telemetry" as const, label: "Telemetry Overlay" }]
+      : []),
   ];
 
   const hasKnockoutQuali = qualifying.some(
@@ -177,14 +214,18 @@ export function RaceBoxScoreTabs({
                   : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
               }`}
             >
-              {t.label} ({t.count})
+              {t.label}
+              {t.count !== undefined ? ` (${t.count})` : ""}
             </button>
           ))}
         </div>
 
-        {year >= 2018 && (
+        {year >= 2018 && !analytics?.hasAnalytics && (
           <span className="rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-500">
-            Telemetry &amp; Stints arriving in Milestone 3
+            Sync telemetry:{" "}
+            <code className="font-mono">
+              f1-etl sync-session {year} {round}
+            </code>
           </span>
         )}
       </div>
@@ -456,6 +497,25 @@ export function RaceBoxScoreTabs({
             </tbody>
           </table>
         </div>
+      )}
+
+      {activeTab === "strategy" && analytics && (
+        <TyreStrategyChart
+          stints={analytics.stints}
+          driverOrder={driverOrder}
+          weather={analytics.weather}
+        />
+      )}
+
+      {activeTab === "pace" && analytics && (
+        <LapPaceChart laps={analytics.laps} driverOrder={driverOrder} />
+      )}
+
+      {activeTab === "telemetry" && analytics && (
+        <TelemetryOverlay
+          assets={analytics.telemetryTraces}
+          trackMapKey={analytics.trackMapKey}
+        />
       )}
     </div>
   );
