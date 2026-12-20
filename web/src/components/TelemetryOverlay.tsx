@@ -8,6 +8,7 @@ import { formatMillis } from "@/lib/format";
 import {
   computeTelemetryComparison,
   computeTrackDominance,
+  projectTrackPoint,
   type TelemetryTrace,
   type TrackMapData,
 } from "@/lib/telemetry";
@@ -425,7 +426,7 @@ export function TelemetryOverlay({
             </div>
 
             {/* Track Map Dominance */}
-            <div className="ref-card flex flex-col justify-between p-4">
+            <div className="ref-card flex flex-col gap-3 p-4 self-start lg:sticky lg:top-16">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wide text-zinc-700">
                   Mini-Sector Track Dominance
@@ -433,11 +434,13 @@ export function TelemetryOverlay({
                 <div className="mt-1 flex items-center gap-3 text-[11px]">
                   <span className="inline-flex items-center gap-1 font-semibold text-red-600">
                     <span className="h-2.5 w-2.5 rounded-full bg-red-600" />
-                    {traceA.meta.abbreviation}
+                    {traceA.meta.abbreviation} (
+                    {dominance.filter((s) => s.faster === "A").length})
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-blue-600">
                     <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-                    {traceB.meta.abbreviation}
+                    {traceB.meta.abbreviation} (
+                    {dominance.filter((s) => s.faster === "B").length})
                   </span>
                 </div>
               </div>
@@ -467,21 +470,63 @@ function TrackDominanceSvg({
   trackMap: TrackMapData;
   segments: Array<{ points: Array<[number, number]>; faster: "A" | "B" | "TIE" }>;
 }) {
-  const minX = Math.min(...trackMap.x);
-  const maxX = Math.max(...trackMap.x);
-  const minY = Math.min(...trackMap.y);
-  const maxY = Math.max(...trackMap.y);
-  const pad = Math.max(maxX - minX, maxY - minY) * 0.08 || 100;
-  const viewBox = `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`;
+  const rot = trackMap.rotationDeg ?? 0;
+
+  const projectedTrack = trackMap.x.map((x, i) =>
+    projectTrackPoint(x, trackMap.y[i], rot),
+  );
+  const projectedSegments = segments.map((seg) => ({
+    faster: seg.faster,
+    points: seg.points.map(([x, y]) => projectTrackPoint(x, y, rot)),
+  }));
+  const projectedCorners = (trackMap.corners ?? []).map((c) => {
+    const [px, py] = projectTrackPoint(c.x, c.y, rot);
+    return { ...c, px, py };
+  });
+
+  const allXs = projectedTrack.map((p) => p[0]);
+  const allYs = projectedTrack.map((p) => p[1]);
+  const minX = Math.min(...allXs);
+  const maxX = Math.max(...allXs);
+  const minY = Math.min(...allYs);
+  const maxY = Math.max(...allYs);
+
+  const size = 400;
+  const pad = 32;
+  const spanX = maxX - minX || 1;
+  const spanY = maxY - minY || 1;
+  const scale = Math.min((size - pad * 2) / spanX, (size - pad * 2) / spanY);
+  const offsetX = (size - spanX * scale) / 2;
+  const offsetY = (size - spanY * scale) / 2;
+
+  const toSvg = (px: number, py: number): [number, number] => [
+    offsetX + (px - minX) * scale,
+    offsetY + (py - minY) * scale,
+  ];
+
+  const trackSvgPts = projectedTrack.map(([px, py]) => toSvg(px, py));
+  const startPt = trackSvgPts[0];
 
   return (
     <svg
-      viewBox={viewBox}
-      className="my-4 h-72 w-full"
+      viewBox={`0 0 ${size} ${size}`}
+      className="w-full max-h-[380px]"
       aria-label="Circuit dominance map"
     >
-      <g transform="scale(1, -1)" style={{ transformOrigin: "center" }}>
-        {segments.map((seg, i) => (
+      {/* Subtle outer track casing */}
+      <polyline
+        fill="none"
+        stroke="#e4e4e7"
+        strokeWidth={9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={trackSvgPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
+      />
+
+      {/* Colored mini-sectors */}
+      {projectedSegments.map((seg, i) => {
+        const svgPts = seg.points.map(([px, py]) => toSvg(px, py));
+        return (
           <polyline
             key={i}
             fill="none"
@@ -492,13 +537,62 @@ function TrackDominanceSvg({
                   ? "#2563eb"
                   : "#71717a"
             }
-            strokeWidth={Math.max(40, (maxX - minX) * 0.015)}
+            strokeWidth={5}
             strokeLinecap="round"
             strokeLinejoin="round"
-            points={seg.points.map(([x, y]) => `${x},${y}`).join(" ")}
+            points={svgPts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
           />
-        ))}
-      </g>
+        );
+      })}
+
+      {/* Start / Finish marker */}
+      {startPt && (
+        <g>
+          <circle
+            cx={startPt[0]}
+            cy={startPt[1]}
+            r={5}
+            fill="#18181b"
+            stroke="#ffffff"
+            strokeWidth={2}
+          />
+          <text
+            x={startPt[0] + 8}
+            y={startPt[1] - 6}
+            fontSize={9}
+            fontWeight={700}
+            fill="#18181b"
+            stroke="#ffffff"
+            strokeWidth={3}
+            paintOrder="stroke"
+          >
+            S/F
+          </text>
+        </g>
+      )}
+
+      {/* Corner numbers */}
+      {projectedCorners.map((c) => {
+        const [cx, cy] = toSvg(c.px, c.py);
+        return (
+          <text
+            key={`${c.number}${c.letter}`}
+            x={cx}
+            y={cy}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={8.5}
+            fontWeight={700}
+            fill="#3f3f46"
+            stroke="#ffffff"
+            strokeWidth={3}
+            paintOrder="stroke"
+          >
+            {c.number}
+            {c.letter}
+          </text>
+        );
+      })}
     </svg>
   );
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeTelemetryComparison,
   computeTrackDominance,
+  projectTrackPoint,
   type TelemetryTrace,
   type TrackMapData,
 } from "../telemetry";
@@ -65,5 +66,12 @@ describe("telemetry helpers", () => {
     expect(segs[0].faster).toBe("A"); // 0-100m: A=1.0s < B=1.2s
     expect(segs[1].faster).toBe("B"); // 100-200m: A=1.5s > B=1.0s
     expect(segs[2].faster).toBe("A"); // 200-300m: A=1.0s < B=1.4s
+    // Consecutive segments must share exact boundary coordinates (no gaps)
+    expect(segs[0].points[segs[0].points.length - 1]).toEqual(segs[1].points[0]);
+    expect(segs[1].points[segs[1].points.length - 1]).toEqual(segs[2].points[0]);
+
+    const [px, py] = projectTrackPoint(100, 0, 90);
+    expect(px).toBeCloseTo(0, 5);
+    expect(py).toBeCloseTo(-100, 5);
   });
 });
