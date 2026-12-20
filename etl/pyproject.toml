@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "f1-etl"
+version = "0.1.0"
+description = "ETL and analytics pipeline for the F1 Reference & Telemetry Platform"
+requires-python = ">=3.11"
+dependencies = [
+    "psycopg>=3.2",
+    "python-dotenv>=1.0",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+fastf1 = [
+    "fastf1>=3.4",
+    "polars>=1.0",
+    "pyarrow>=17.0",
+]
+
+[project.scripts]
+f1-etl = "f1_etl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

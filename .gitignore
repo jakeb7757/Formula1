@@ -1,1 +1,10 @@
-.venv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.env
+.env.local
+data/
+web/node_modules/
+web/.next/
