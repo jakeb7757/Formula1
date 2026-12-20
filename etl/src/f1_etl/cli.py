@@ -100,6 +100,75 @@ def sync_all_cmd(version: str | None, skip_download: bool) -> None:
         click.echo(f"Rollups built: {rollup_counts}")
 
 
+@main.command("sync-session")
+@click.argument("year", type=int)
+@click.argument("round_num", type=int)
+@click.option(
+    "--sessions",
+    default="Q,R",
+    help="Comma-separated session types to sync (R,Q,S,SQ).",
+)
+def sync_session_cmd(year: int, round_num: int, sessions: str) -> None:
+    """Ingest FastF1 laps, stints, weather, and telemetry for a race."""
+    from f1_etl.sources.fastf1_sync import sync_fastf1_session
+
+    settings = load_settings()
+    session_list = [s.strip().upper() for s in sessions.split(",") if s.strip()]
+    with get_connection(settings.database_url) as conn:
+        for stype in session_list:
+            click.echo(f"Syncing {year} Round {round_num} ({stype})...")
+            counts = sync_fastf1_session(
+                conn,
+                year=year,
+                round_num=round_num,
+                session_type=stype,
+                cache_dir=settings.fastf1_cache_dir,
+                data_dir=settings.data_dir,
+            )
+            click.echo(f"  -> {counts}")
+
+
+@main.command("sync-season-fastf1")
+@click.argument("year", type=int)
+@click.option("--rounds", default=None, help="Comma-separated round numbers (default: all).")
+@click.option("--sessions", default="Q,R", help="Comma-separated session types.")
+def sync_season_fastf1_cmd(
+    year: int, rounds: str | None, sessions: str
+) -> None:
+    """Ingest FastF1 analytics for multiple rounds of a 2018+ season."""
+    from f1_etl.sources.fastf1_sync import sync_fastf1_session
+
+    settings = load_settings()
+    session_list = [s.strip().upper() for s in sessions.split(",") if s.strip()]
+
+    with get_connection(settings.database_url) as conn:
+        if rounds:
+            round_nums = [int(r.strip()) for r in rounds.split(",") if r.strip()]
+        else:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT round FROM races WHERE year = %s ORDER BY round",
+                    (year,),
+                )
+                round_nums = [int(r[0]) for r in cur.fetchall()]
+
+        for rnum in round_nums:
+            for stype in session_list:
+                try:
+                    click.echo(f"Syncing {year} Round {rnum} ({stype})...")
+                    counts = sync_fastf1_session(
+                        conn,
+                        year=year,
+                        round_num=rnum,
+                        session_type=stype,
+                        cache_dir=settings.fastf1_cache_dir,
+                        data_dir=settings.data_dir,
+                    )
+                    click.echo(f"  -> {counts}")
+                except Exception as exc:
+                    click.echo(f"  -> skipped ({exc})", err=True)
+
+
 @main.command()
 def verify() -> None:
     """Verify PostgreSQL data completeness and historical benchmarks."""

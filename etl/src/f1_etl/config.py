@@ -19,6 +19,8 @@ class Settings:
     data_dir: Path
     migrations_dir: Path
     f1db_version: str
+    fastf1_cache_dir: Path
+    telemetry_dir: Path
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -42,4 +44,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         data_dir=data_dir,
         migrations_dir=migrations_dir,
         f1db_version=f1db_version,
+        fastf1_cache_dir=data_dir / "fastf1_cache",
+        telemetry_dir=data_dir / "telemetry",
     )

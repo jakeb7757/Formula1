@@ -48,3 +48,26 @@ npm --prefix web run typecheck
 npm --prefix web run test
 npm --prefix web run build
 ```
+
+---
+
+## Milestone 3: FastF1 Analytics & Telemetry (`2018+`)
+
+### 1. Install FastF1 Extra & Authenticate F1TV (if prompted)
+
+```bash
+.venv/bin/pip install -e "./etl[dev,fastf1]"
+.venv/bin/python -m fastf1 auth f1tv --authenticate
+```
+
+### 2. Ingest a Grand Prix (Qualifying & Race)
+
+```bash
+.venv/bin/f1-etl sync-session 2024 12 --sessions Q,R
+```
+
+### 3. Batch-Sync a Season
+
+```bash
+.venv/bin/f1-etl sync-season-fastf1 2024 --sessions Q,R
+```
